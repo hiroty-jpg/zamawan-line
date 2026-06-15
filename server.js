@@ -23,8 +23,11 @@ app.post('/webhook', (req, res) => {
   const digest = hmac.digest('base64');
   if (digest !== signature) return res.status(401).send('Unauthorized');
 
+  // ★ 即座に200を返す（reply tokenの失効を防ぐ）
   res.sendStatus(200);
-  handleEvents(req.body.events);
+
+  // ★ 処理は非同期で続ける
+  handleEvents(req.body.events).catch(err => console.error('handleEvents error:', err));
 });
 
 async function handleEvents(events) {
@@ -32,7 +35,7 @@ async function handleEvents(events) {
     if (event.type !== 'message' || event.message.type !== 'text') continue;
 
     const userMessage = event.message.text;
-    const replyToken = event.replyToken;
+    const userId = event.source.userId; // ★ reply tokenではなくuserIdを使う
 
     try {
       const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
@@ -102,8 +105,8 @@ async function handleEvents(events) {
 【協賛企業募集】
 申込期間：2026年5月1日〜2026年10月31日
 - プレミアムスポンサー：100,000円（LP特別掲載＋ざまりん公式Instagram紹介）
-- ゴールドスポンサー：50,000円（LPバナー大掲出）
-- シルバースポンサー：30,000円（LPバナー小掲出）
+- ゴールドスポンサー：50,000円（LPバナー大掲載）
+- シルバースポンサー：30,000円（LPバナー小掲載）
 - ブロンズスポンサー：10,000円（LP企業名一覧掲載）
 - 個人協賛：5,000円（名前掲載なし）
 - 物品協賛：賞品・景品として活用、表彰式や動画内で紹介
@@ -131,17 +134,21 @@ async function handleEvents(events) {
       const claudeData = await claudeRes.json();
       const replyText = claudeData?.content?.[0]?.text || 'すみません、少し問題が発生しました。もう一度お試しください。';
 
-      await fetch('https://api.line.me/v2/bot/message/reply', {
+      // ★ reply tokenではなくpush messageで送信
+      await fetch('https://api.line.me/v2/bot/message/push', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${ACCESS_TOKEN}`
         },
         body: JSON.stringify({
-          replyToken,
+          to: userId,
           messages: [{ type: 'text', text: replyText }]
         })
       });
+
+      console.log(`送信完了: userId=${userId}`);
+
     } catch (err) {
       console.error('Error:', err);
     }
